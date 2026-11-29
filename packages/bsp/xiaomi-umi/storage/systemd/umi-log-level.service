@@ -1,0 +1,15 @@
+[Unit]
+Description=Drop PID1 debug logging left by the old umi bootargs
+Documentation=file:///usr/share/doc/armbian/xiaomi-umi-storage.md
+# systemd.log_level=debug comes from the DTB bootargs; 0044 removes it at the
+# source, but devices still booting an older DTB need the runtime override.
+After=systemd-journald.service systemd-udevd.service
+Wants=systemd-journald.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/systemctl log-level info
+RemainAfterExit=yes
+
+[Install]
+WantedBy=multi-user.target

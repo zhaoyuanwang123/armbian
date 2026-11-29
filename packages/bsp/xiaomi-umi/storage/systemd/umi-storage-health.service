@@ -1,0 +1,6 @@
+[Unit]
+Description=Log UFS life-time estimation (JEDEC health descriptor)
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/umi-storage-health

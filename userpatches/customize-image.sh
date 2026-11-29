@@ -140,3 +140,13 @@ echo ">>> [customize] 完成"
 if [[ -f /etc/fstab ]]; then
     sed -i -E 's|^UUID=[^[:space:]]+([[:space:]]+/[[:space:]])|PARTLABEL=linux\1|' /etc/fstab
 fi
+# ============ 存储寿命 ============
+# root 分区 noatime, 减少 UFS 元数据写入
+if [[ -f /etc/fstab ]]; then
+    sed -i -E 's#^([^#][^[:space:]]*[[:space:]]+/[[:space:]]+ext4[[:space:]]+[^[:space:]]+)#\1,noatime#' /etc/fstab
+    sed -i -E 's#,noatime,noatime#,#g; s#,noatime([[:space:]])#\1#g' /etc/fstab
+fi
+# rsyslog 单文件上限: 旧 DTB 若仍带 systemd debug, 也不至于一周写出几个 GB
+if [[ -f /etc/logrotate.d/rsyslog ]] && ! grep -q maxsize /etc/logrotate.d/rsyslog; then
+    sed -i '0,/^{$/s//{\n\tmaxsize 50M/' /etc/logrotate.d/rsyslog
+fi

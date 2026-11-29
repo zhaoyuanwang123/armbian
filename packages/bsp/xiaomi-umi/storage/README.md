@@ -6,7 +6,9 @@
    旧版 0044 DTS 的 bootargs 带 `systemd.log_level=debug systemd.log_target=kmsg`，
    systemd 的每条 debug 都进 `/dev/kmsg`，rsyslog 再写进 `/var/log/syslog`：
    实测约 **3.3 KB/s ≈ 290 MB/天**，一周能写 2 GB 以上。0044 已删掉这些
-   flags；这个 drop-in 是给仍启动旧 DTB 的设备的兜底。
+   flags；这个 drop-in 是给仍启动旧 DTB 的设备的兜底。除了 D-Bus 的
+   `message type=`，还过滤了 `systemd-resolved` 的 DNS 包日志和
+   `mhi_efs_sync -v` 之外的残留 debug。
 2. **UFS 磨损周检**（`umi-storage-health` + timer）
    读 `/sys/devices/platform/soc@0/1d84000.ufshc/health_descriptor/` 的
    `eol_info` / `life_time_estimation_a,b`，每周写一条到 journal 和
@@ -29,7 +31,16 @@
     docker image prune -f
     journalctl --vacuum-size=20M
 
-## 基线（2026-11-30，本机 UFS）
+另外两处已一并处理:
+
+- `systemd-resolved` 的 `SYSTEMD_LOG_LEVEL` 设为 `warning`（旧 bootargs 的
+  debug 会渗到 resolved，DNS 包一条一条记）；
+- `mhi-efs-sync.service` 去掉 `-v`（原先每收/发一个 EFS 包就写几行日志）。
+
+## 改完实测（2026-11-30）:`/var/log/syslog` 30 秒只写 **306 字节**（≈0.9 MB/天），
+从 3.3 KB/s 降下来约 99.7%。
+
+基线（2026-11-30，本机 UFS）
 
     eol=0x01  life_a=20-30%  life_b=10-20%
 

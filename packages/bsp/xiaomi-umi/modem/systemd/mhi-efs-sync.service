@@ -19,7 +19,9 @@ ExecStartPre=/bin/sh -c 'for i in $(seq 1 240); do [ -e /dev/wwan0efs0 ] && exit
 # first run can be inspected. Once the region names are confirmed to match the
 # partition labels, switch to the Android equivalent:
 #   /usr/bin/mhi_efs_sync -o /dev/disk/by-partlabel -g mdm1 -W
-ExecStart=/usr/bin/mhi_efs_sync -v -o /var/lib/mhi-efs
+# No -v: the verbose trace writes ~8 lines/s (every EFS session/packet) to
+# the journal and syslog; on UFS that is avoidable wear for a server.
+ExecStart=/usr/bin/mhi_efs_sync -o /var/lib/mhi-efs
 Restart=always
 RestartSec=2
 StandardOutput=journal

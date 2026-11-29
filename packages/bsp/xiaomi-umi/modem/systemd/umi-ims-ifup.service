@@ -1,0 +1,14 @@
+[Unit]
+Description=Configure the IMS PDN netdev (ModemManager leaves it down)
+Documentation=file:///usr/share/doc/armbian/xiaomi-umi-modem.md
+After=ModemManager.service 81voltd.service
+Wants=81voltd.service
+
+[Service]
+Type=simple
+ExecStart=/usr/bin/umi-ims-ifup
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

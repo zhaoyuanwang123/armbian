@@ -1,0 +1,20 @@
+[Unit]
+Description=Qualcomm IMS Data service (81voltd)
+Documentation=https://gitlab.com/flamingradian/81voltd
+# The modem asks for its IMS PDN through this service as soon as it reaches
+# mission mode, so it must be running by then. ModemManager owns the QMI
+# ports; 81voltd only uses it over D-Bus.
+After=ModemManager.service
+Wants=ModemManager.service
+
+[Service]
+Type=simple
+# Use the modem's existing IMS profile (3GPP context 2); a freshly created
+# profile is rejected with pdn-ipv6-call-disallowed. See patches/0002.
+Environment=UMI_IMS_PROFILE=2
+ExecStart=/usr/bin/81voltd
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

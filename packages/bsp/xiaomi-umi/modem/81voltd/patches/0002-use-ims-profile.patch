@@ -1,0 +1,48 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: umi BSP <bsp@armbian.local>
+Date: Sun, 30 Nov 2026 02:30:00 +0800
+Subject: [PATCH 2/3] qvd-modem: create the IMS bearer on the modem's IMS profile
+
+ModemManager's CreateBearer creates a brand new WDS profile from the APN
+and IP type it is given. On the SDX55 in umi that profile is not flagged
+as an IMS profile, and starting an IPv6 PDN on it fails with
+
+  Ipv4OnlyAllowed: IPv4 only allowed:
+  pdn-ipv6-call-disallowed: IPv4 only allowed
+
+even though the modem's own "IMS" profile (3GPP context 2) is
+ipv4-or-ipv6 and works when selected explicitly:
+
+  mmcli --create-bearer="apn=ims,ip-type=ipv6,profile-id=2"
+
+Pass profile-id 2 (the IMS profile) when creating the bearer. Keep it
+overridable with UMI_IMS_PROFILE for other devices/profiles.
+---
+ qvd-modem.c | 13 +++++++++++++
+ 1 file changed, 13 insertions(+)
+
+diff --git a/qvd-modem.c b/qvd-modem.c
+--- a/qvd-modem.c
++++ b/qvd-modem.c
+@@ -283,6 +283,19 @@ QVDConnection *qvd_modem_get_connection(QVDModem *ctx,
+ 		mm_bearer_properties_set_apn(props, apn);
+ 		mm_bearer_properties_set_ip_type(props, ip_family);
+ 		mm_bearer_properties_set_allow_roaming(props, FALSE);
++		/* The modem only accepts its IPv6 IMS PDN on the pre-existing
++		 * "ims" profile. A freshly created profile is not flagged as an
++		 * IMS profile and gets rejected with pdn-ipv6-call-disallowed.
++		 * Use the modem's IMS profile (context 2 on umi); override with
++		 * UMI_IMS_PROFILE if it lives elsewhere. */
++		{
++			const gchar *profile = g_getenv("UMI_IMS_PROFILE");
++			gint profile_id = (profile && *profile)
++				? (gint) g_ascii_strtoll(profile, NULL, 10) : 2;
++
++			if (profile_id > 0)
++				mm_bearer_properties_set_profile_id(props, profile_id);
++		}
+ 		mm_modem_create_bearer(ctx->modem, props, NULL, create_bearer_ready, conn);
+ 		g_object_unref(props);
+ 	} else {
+-- 
+2.43.0

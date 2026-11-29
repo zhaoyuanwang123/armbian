@@ -1,0 +1,79 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: umi BSP <bsp@armbian.local>
+Date: Sun, 30 Nov 2026 02:30:00 +0800
+Subject: [PATCH 3/3] qvd-connection: bring the IMS bearer netdev up with its address
+
+ModemManager creates the bearer but configures nothing: the IMS PDN
+netdev (qmapmuxX.Y) stays DOWN and addressless. On a CS-less network
+outbound SMS does not leave the modem until that interface is up and
+carries the address the network assigned. Do it as soon as the bearer
+connects.
+---
+ qvd-connection.c | 47 +++++++++++++++++++++++++++++++++++++++++++++++
+ 1 file changed, 47 insertions(+)
+
+--- a/qvd-connection.c
++++ b/qvd-connection.c
+@@ -132,6 +132,51 @@ void qvd_connection_set_handles(QVDConnection *conn,
+ 	conn->local_id = local_id;
+ }
+ 
++static void
++configure_bearer_interface (MMBearer *bearer)
++{
++	MMBearerIpConfig *ip_config;
++	const gchar *iface;
++	const gchar *addr;
++	guint prefix;
++	gchar *cmd;
++
++	iface = mm_bearer_get_interface (bearer);
++	if (iface == NULL)
++		return;
++
++	/* ModemManager creates the bearer but does not configure the netdev.
++	 * Outbound SMS over IMS does not leave the modem until the IMS PDN
++	 * interface is up and carries the address assigned by the network. */
++	cmd = g_strdup_printf ("ip link set %s up", iface);
++	g_spawn_command_line_sync (cmd, NULL, NULL, NULL, NULL);
++	g_free (cmd);
++
++	ip_config = mm_bearer_get_ipv6_config (bearer);
++	if (ip_config != NULL) {
++		addr = mm_bearer_ip_config_get_address (ip_config);
++		if (addr != NULL) {
++			prefix = mm_bearer_ip_config_get_prefix (ip_config);
++			cmd = g_strdup_printf ("ip -6 addr replace %s/%u dev %s", addr, prefix, iface);
++			g_spawn_command_line_sync (cmd, NULL, NULL, NULL, NULL);
++			g_free (cmd);
++		}
++		g_object_unref (ip_config);
++	}
++
++	ip_config = mm_bearer_get_ipv4_config (bearer);
++	if (ip_config != NULL) {
++		addr = mm_bearer_ip_config_get_address (ip_config);
++		if (addr != NULL) {
++			prefix = mm_bearer_ip_config_get_prefix (ip_config);
++			cmd = g_strdup_printf ("ip addr replace %s/%u dev %s", addr, prefix, iface);
++			g_spawn_command_line_sync (cmd, NULL, NULL, NULL, NULL);
++			g_free (cmd);
++		}
++		g_object_unref (ip_config);
++	}
++}
++
+ static void on_connect(GObject *obj, GAsyncResult *res, gpointer data)
+ {
+ 	QVDConnection *conn = QVD_CONNECTION(data);
+@@ -142,6 +187,8 @@ static void on_connect(GObject *obj, GAsyncResult *res, gpointer data)
+ 		g_printerr("Failed to connect: %s\n", err->message);
+ 		g_signal_emit(conn, conn_signals[CONNECT_ERR], 0, err);
+ 		g_clear_error(&err);
++	} else {
++		configure_bearer_interface (MM_BEARER (obj));
+ 	}
+ }
+ 
+-- 
+2.43.0

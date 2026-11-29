@@ -99,6 +99,45 @@ tqftpserv 通过 ESOC remoteproc 的 firmware 属性(qcom/sdx55m/…)解析 RFS 
   运营商暂停),与适配无关。诊断口诀:三种 ip-type 全部 acl-failure 且
   参数与 attach 档案一致时,先查话费/套餐,再查适配。
 
+## 2026-11-30 短信(SMS)排查记录(小米10 umi + 中国电信)
+
+现场:`mmcli -s N --send` 返回 `QMI protocol error (56):
+'WmsMessageDeliveryFailure'`。逐层定位:
+
+1. **modem 每 ~2 分钟 ERRFATAL 重启**(`MDM2AP_ERRFATAL IRQ`,
+   `RDDM: BHIe download failed`),SSR 后卡在 `mdm2ap_status=0` 循环。
+   根因是 `mhi-efs-sync.service` 没启用(SDX55 是 RMTEFS 固件,AP 必须用
+   `mhi_efs_sync` 扮演 Android `/vendor/bin/ks` 提供 EFS)。启用后连续
+   10 分钟无 ERRFATAL。**该 unit 必须 enabled**。
+2. **中国电信 LTE 没有 CS 域**:`--nas-get-serving-system` 显示
+   `CS: 'detached'`, `Capability: 'ps'`;网络侧也拒绝
+   `cs-domain-not-available`。所以 CS 短信必然失败,只能走 IMS。
+3. **IMS PDN**:modem 会通过 QRTR 0x4d/0x20 服务向 AP 请求 `apn=IMS,
+   family=IPv6`(用 `81voltd` 就能收到)。直接 `CreateBearer` 会让 MM 新建
+   profile,modem 报 `pdn-ipv6-call-disallowed`;用 modem 自带的 IMS
+   profile(context 2)则成功:
+   `mmcli --create-bearer="apn=ims,ip-type=ipv6,profile-id=2"` →
+   `qmapmuxX.0` 拿到 `240e:.../64`,IMS PDN 上有持续 SIP 流量。
+4. **结清欠费后发送成功**:IMS PDN 起来后 `--send` 一度变成
+   `QMI protocol error (54): 'WmsCauseCode'`,RP cause 为 `interworking`
+   (MM 里表现为先超时、日志里仍是 56)。这是手机号**欠费停机、主叫被限制**
+   导致的(10000 的短信已提示),不是 IMS 适配问题。充值后同一条命令
+   (`mmcli -s N --send`)返回 `successfully sent the SMS`,state `sent`;
+   重启后 81voltd / umi-ims-ifup 自动拉起 IMS PDN,再次发送仍成功。
+
+验证口径(真机,2026-11-30):
+
+    mmcli -s N --send            # successfully sent the SMS
+    mmcli -s N                   # state: sent
+    ip -br addr show qmapmux0.0  # 240e:.../64,由 umi-ims-ifup 配置
+
+真机双向记录:出站中文(UCS2)短信 `state: sent`;02:37:59 收到
+15348704398 发来的 "1",`mmcli -s 2` 显示 `state: received`。
+
+已入库:`81voltd`(含 qrtr3 识别、profile-id=2、IMS 网卡配置三个补丁)
+和 `umi-ims-ifup`(兜底把 IMS 网卡 up + 配地址),开机自动启用。中国电信
+这条 LTE-only、无 CS 回落的线路现在可以收发短信。
+
 ## 首启验证清单
 
     # 1. PCIe/MHI 起来了吗

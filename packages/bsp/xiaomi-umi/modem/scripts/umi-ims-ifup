@@ -1,0 +1,40 @@
+#!/bin/sh
+# Keep the IMS PDN netdev configured.
+#
+# 81voltd talks the modem into asking ModemManager for an "ims" bearer, but
+# ModemManager creates the bearer and configures nothing: the qmapmux netdev
+# stays DOWN and addressless. On an LTE-only, CS-less network (China Telecom)
+# outbound SMS does not leave the modem until that interface is up and carries
+# the address the network assigned, so the same send that times out with a
+# bare bearer goes through once this is done.
+#
+# Idempotent: runs every few seconds and only ever brings the link up and
+# replaces the address, so a bearer reconnect or a new prefix is picked up.
+set -u
+
+while true; do
+	for i in 0 1 2 3 4 5 6 7; do
+		out=$(mmcli -b "$i" 2>/dev/null) || continue
+		printf '%s\n' "$out" | grep -qi 'apn: *ims' || continue
+		printf '%s\n' "$out" | grep -q 'connected: *yes' || continue
+
+		iface=$(printf '%s\n' "$out" | sed -n 's/.*interface: *//p' | head -1)
+		[ -n "$iface" ] || continue
+
+		ip link set "$iface" up 2>/dev/null
+
+		addr=$(printf '%s\n' "$out" | sed -n 's/.*address: *//p' | head -1)
+		prefix=$(printf '%s\n' "$out" | sed -n 's/.*prefix: *//p' | head -1)
+		[ -n "$addr" ] || continue
+
+		case "$addr" in
+		*:*)
+			ip -6 addr replace "$addr/${prefix:-64}" dev "$iface" 2>/dev/null
+			;;
+		*)
+			ip addr replace "$addr/${prefix:-24}" dev "$iface" 2>/dev/null
+			;;
+		esac
+	done
+	sleep 5
+done
